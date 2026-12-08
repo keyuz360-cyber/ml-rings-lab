@@ -15,7 +15,7 @@ SEEDS = tuple(range(40, 50))
 DISPLAY_SEED = 42
 EPOCHS = 30
 GRID_SIZE = 57
-LIMIT = 1.85
+LIMIT = 2.0
 
 
 def make_split(seed, noise):
@@ -112,7 +112,10 @@ def run_experiment():
         summary = {}
         for name in per_seed[0]:
             scores = [trial[name] for trial in per_seed]
-            summary[name] = {'mean': mean(scores), 'sd': stdev(scores)}
+            average = mean(scores)
+            deviation = stdev(scores)
+            summary[name] = {'mean': average, 'sd': deviation,
+                             'display': f'{average:.2%} ± {100 * deviation:.1f} pp'}
         conditions.append({'noise': noise, 'summary': summary, 'per_seed': per_seed, 'display': display})
     return {'conditions': conditions, 'seeds': SEEDS, 'display_seed': DISPLAY_SEED,
             'limit': LIMIT, 'grid_size': GRID_SIZE, 'neighbors': NEIGHBORS}
@@ -132,7 +135,7 @@ def main():
         print(f"σ = {condition['noise']:.2f}   10 seeds, mean ± sample SD")
         for name, stats in condition['summary'].items():
             correct = condition['display']['correct'][name]
-            print(f"  {name:6} {stats['mean']:6.1%} ± {stats['sd']:5.1%}  |  seed 42: {correct}/40")
+            print(f"  {name:6} {stats['display']:18}  |  seed 42: {correct}/40")
     print(f"HTML: {args.out / 'index.html'}")
 
 
