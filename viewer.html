@@ -61,7 +61,7 @@
         <tbody id="summary"></tbody>
       </table>
     </div>
-    <p>统计量为均值 ± 样本标准差，单位为百分比与百分点。种子取 40 至 49。</p>
+    <p>统计量为均值 ± 样本标准差，pp 表示百分点。种子取 40 至 49。</p>
   </section>
 </main>
 <script>
@@ -83,8 +83,7 @@
     const row = document.querySelector('#summary').insertRow();
     row.insertCell().textContent = condition.noise.toFixed(2);
     for (const name of names) {
-      const {mean, sd} = condition.summary[name];
-      row.insertCell().textContent = `${percent(mean)} ± ${percent(sd)}`;
+      row.insertCell().textContent = condition.summary[name].display;
     }
   }
 
