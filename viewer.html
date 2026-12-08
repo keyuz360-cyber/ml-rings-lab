@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>同心环分类实验</title>
+  <style>
+    :root { color-scheme: light; --ink: #182c38; --muted: #465d69; --line: #cedadf; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eff4f5; color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+    main { width: min(1240px, 100%); margin: auto; padding: 28px 34px; }
+    h1 { margin: 0; font-size: 34px; letter-spacing: -.02em; }
+    h2 { margin: 0; font-size: 18px; }
+    p { margin: 4px 0 0; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin: 20px 0 12px; }
+    select { margin-left: 6px; font: inherit; color: var(--ink); padding: 5px 10px; border-radius: 5px; border: 1px solid #8299a3; background: white; }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 12px; color: var(--muted); }
+    .circle { color: #00636c; }
+    .triangle { color: #824400; }
+    .error { color: #9d2054; }
+    .plots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    article, .summary { border: 1px solid var(--line); background: white; border-radius: 8px; }
+    article { padding: 13px 14px 6px; }
+    .metric { margin: 1px 0 5px; font-variant-numeric: tabular-nums; }
+    canvas { display: block; width: 100%; height: auto; }
+    .summary { margin: 14px 0 0; padding: 12px 14px; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+    th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .table-scroll { overflow-x: auto; }
+    @media (max-width: 720px) { main { padding: 18px; } .plots { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>同心环分类实验</h1>
+    <p>比较 K 近邻、二维线性感知机与使用平方半径的感知机</p>
+  </header>
+  <div class="controls">
+    <label>径向噪声 σ <select id="noise"></select></label>
+    <label>K 近邻的 K <select id="neighbors"></select></label>
+    <span>种子 42 · 训练 80 点 · 测试 40 点</span>
+  </div>
+  <div class="legend" aria-label="图例">
+    <span><b class="circle">●</b> 内环</span><span><b class="triangle">▲</b> 外环</span>
+    <span><b>○</b> 空心为训练点，实心为测试点</span>
+    <span><b class="error">◯</b> 紫圈为测试误判</span><span>底色为模型预测区域</span>
+  </div>
+  <div class="plots">
+    <article><h2>K 近邻</h2><p class="metric" aria-live="polite"></p><canvas width="360" height="340" role="img"></canvas></article>
+    <article><h2>二维线性感知机</h2><p class="metric" aria-live="polite"></p><canvas width="360" height="340" role="img"></canvas></article>
+    <article><h2>平方半径感知机</h2><p class="metric" aria-live="polite"></p><canvas width="360" height="340" role="img"></canvas></article>
+  </div>
+  <section class="summary">
+    <h2>十组重新采样的测试准确率</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th scope="col">噪声 σ</th><th scope="col">K=1</th><th scope="col">K=3</th><th scope="col">K=7</th><th scope="col">K=15</th><th scope="col">二维线性</th><th scope="col">平方半径</th></tr></thead>
+        <tbody id="summary"></tbody>
+      </table>
+    </div>
+    <p>统计量为均值 ± 样本标准差，单位为百分比与百分点。种子取 40 至 49。</p>
+  </section>
+</main>
+<script>
+  const experiment = /* EXPERIMENT_DATA */;
+  const noise = document.querySelector('#noise');
+  const neighbors = document.querySelector('#neighbors');
+  const params = new URLSearchParams(window.location.search);
+  experiment.conditions.forEach((condition, index) => noise.append(new Option(condition.noise, index)));
+  experiment.neighbors.forEach(k => neighbors.append(new Option(k, k)));
+  const noiseIndex = experiment.conditions.findIndex(condition => condition.noise === Number(params.get('noise')));
+  noise.value = noiseIndex < 0 ? 0 : noiseIndex;
+  const initialK = Number(params.get('k'));
+  neighbors.value = experiment.neighbors.includes(initialK) ? initialK : 3;
+  const panels = [...document.querySelectorAll('.plots article')];
+  const percent = proportion => (100 * proportion).toFixed(1);
+  const names = [...experiment.neighbors.map(k => `knn${k}`), 'linear', 'radial'];
+
+  for (const condition of experiment.conditions) {
+    const row = document.querySelector('#summary').insertRow();
+    row.insertCell().textContent = condition.noise.toFixed(2);
+    for (const name of names) {
+      const {mean, sd} = condition.summary[name];
+      row.insertCell().textContent = `${percent(mean)} ± ${percent(sd)}`;
+    }
+  }
+
+  function draw(canvas, display, name) {
+    const ctx = canvas.getContext('2d');
+    const {grid_size: gridSize, limit} = experiment;
+    const left = 34, top = 9, size = 302;
+    const xPosition = x => left + (x + limit) * size / (2 * limit);
+    const yPosition = y => top + (limit - y) * size / (2 * limit);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const grid = display.grid[name];
+    for (let row = 0; row < gridSize; row++) {
+      for (let column = 0; column < gridSize; column++) {
+        const x1 = Math.round(left + column * size / gridSize);
+        const x2 = Math.round(left + (column + 1) * size / gridSize);
+        const y1 = Math.round(top + row * size / gridSize);
+        const y2 = Math.round(top + (row + 1) * size / gridSize);
+        ctx.fillStyle = grid[row * gridSize + column] === '0' ? '#d8eeed' : '#f7e7d5';
+        ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+      }
+    }
+    ctx.strokeStyle = '#9bafb5';
+    ctx.strokeRect(left + 0.5, top + 0.5, size, size);
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillStyle = '#465d69';
+    for (const tick of [-1.5, -1, -0.5, 0, 0.5, 1, 1.5]) {
+      ctx.textAlign = 'center';
+      ctx.fillText(tick, xPosition(tick), top + size + 16);
+      ctx.textAlign = 'right';
+      ctx.fillText(tick, left - 5, yPosition(tick) + 4);
+    }
+    ctx.fillText('x₂', left - 5, top + 8);
+    ctx.fillText('x₁', left + size + 17, top + size + 16);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, size, size);
+    ctx.clip();
+
+    function point(sample, isTest, isWrong) {
+      const [x, y, label] = sample;
+      const cx = xPosition(x), cy = yPosition(y), radius = isTest ? 4.4 : 3.1;
+      const color = label === 0 ? '#00636c' : '#824400';
+      ctx.beginPath();
+      if (label === 0) {
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      } else {
+        ctx.moveTo(cx, cy - radius - 0.8);
+        ctx.lineTo(cx + radius, cy + radius * 0.7);
+        ctx.lineTo(cx - radius, cy + radius * 0.7);
+        ctx.closePath();
+      }
+      ctx.fillStyle = isTest ? color : '#fff';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.15;
+      ctx.fill();
+      ctx.stroke();
+      if (isWrong) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 7.1, 0, Math.PI * 2);
+        ctx.strokeStyle = '#9d2054';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+
+    display.train.forEach(sample => point(sample, false, false));
+    display.test.forEach((sample, index) => point(sample, true, display.predictions[index][name] !== sample[2]));
+    ctx.restore();
+  }
+
+  function showCondition() {
+    const {display} = experiment.conditions[Number(noise.value)];
+    [`knn${neighbors.value}`, 'linear', 'radial'].forEach((name, index) => {
+      const panel = panels[index];
+      const model = index === 0 ? `K 近邻  K=${neighbors.value}` : panel.querySelector('h2').textContent;
+      panel.querySelector('h2').textContent = model;
+      const correct = display.correct[name];
+      const count = display.test.length;
+      const result = `测试准确率 ${percent(correct / count)}%（${correct}/${count}）`;
+      panel.querySelector('.metric').textContent = result;
+      const canvas = panel.querySelector('canvas');
+      canvas.setAttribute('aria-label', `${model}决策区域图，${result}`);
+      draw(canvas, display, name);
+    });
+  }
+
+  noise.addEventListener('change', showCondition);
+  neighbors.addEventListener('change', showCondition);
+  showCondition();
+</script>
+</body>
+</html>
